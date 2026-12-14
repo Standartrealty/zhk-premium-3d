@@ -1,7 +1,17 @@
+import {elevationSpec} from './premium-elevation-spec.js?v=tz-20261203';
+export {elevationSpec} from './premium-elevation-spec.js?v=tz-20261203';
+import {footprint,courtBoundary,wingVolumes,facadeProjection} from './premium-geometry.js?v=tz-20261203';
+export {footprint,courtBoundary,geometryDimensions} from './premium-geometry.js?v=tz-20261203';
+import {buildRoof} from './premium-roof.js?v=tz-20261203';
+export {roofSchedule} from './premium-roof.js?v=tz-20261203';
 // Storeys are numbered as they appear on the finished building.
 export const COMMERCIAL_LEVEL = 1;
 export const podiumHeight = 7.5;
-export const roofLevel = podiumHeight + 10 * 3.1;
+// Ten full-size residential window rows, counted on enlarged street/court reference crops.
+// The horizontal slit windows are in the separate upper parapet/attic band.
+export const RESIDENTIAL_ROWS=elevationSpec.residentialRows;
+export const TOP_STOREY=RESIDENTIAL_ROWS+2;
+export const roofLevel = podiumHeight + RESIDENTIAL_ROWS * 3.1;
 
 const groundHeight = 4.15;
 const residentialHeight = 3.1;
@@ -10,16 +20,65 @@ const streetBays = 18;
 const entranceBays = [1, 4, 7, 10, 13, 16];
 export const streetEntrances = entranceBays.map(bay => (bay + .5) * streetLength / streetBays - streetLength / 2);
 
-// The footprint is the connected L used in the original interactive scene.
-// The frontage, the two inside returns and the two short ends belong to one exterior.
+// The short return is about 0.237 of the frontage in the whole-floor plan,
+// rather than the previous 0.321. Roof, cores and facades use this same perimeter.
+// W = paired full-height glazing, N = narrow individual openings, L = recessed open loggia.
+const streetPattern = ['W','N','W','N','W','N','W','N','W','N','W','N','W','N','W','N','W','N'];
 const edges = [
-    {from: [-56, -25], to: [56, -25], normal: [0, -1], bays: streetBays, use: 'street'},
-    {from: [56, -25], to: [56, -9], normal: [1, 0], bays: 3, use: 'streetEnd'},
-    {from: [56, -9], to: [-40, -9], normal: [0, 1], bays: 15, use: 'court', entries: [2, 7, 12]},
-    {from: [-40, -9], to: [-40, 41], normal: [1, 0], bays: 8, use: 'court', entries: [4]},
-    {from: [-40, 41], to: [-56, 41], normal: [0, 1], bays: 3, use: 'blindEnd'},
-    {from: [-56, 41], to: [-56, -25], normal: [-1, 0], bays: 10, use: 'streetEnd'},
+ {from:[-56,-25],to:[56,-25],normal:[0,-1],bays:18,use:'street',pattern:streetPattern,red:[6,6,7,7,6,6,6,6,5,5,6,6,7,7,6,6,6,6]},
+ {from:[56,-25],to:[56,1.5],normal:[1,0],bays:6,use:'streetEnd',pattern:['N','W','N','W','N','W'],red:[6,6,6,6,6,6]},
+ {from:[56,1.5],to:[38.5,1.5],normal:[0,1],bays:2,use:'blindEnd',pattern:['B','B'],red:[6,6]},
+ {from:[38.5,1.5],to:[38.5,-7.7],normal:[-1,0],bays:3,use:'court',pattern:['N','W','L'],red:[6,6,6],entries:[1]},
+ {from:[38.5,-7.7],to:[-38,-7.7],normal:[0,1],bays:12,use:'court',pattern:['N','W','L','W','N','W','L','W','N','W','L','W'],red:[8,8,8,8,7,7,7,6,6,6,6,6],entries:[2,6,10]},
+ {from:[-38,-7.7],to:[-38,41],normal:[1,0],bays:8,use:'court',pattern:['W','N','W','L','W','N','W','L'],red:[6,6,6,6,6,6,6,6],entries:[4]},
+ {from:[-38,41],to:[-56,41],normal:[0,1],bays:2,use:'blindEnd',pattern:['B','B'],red:[6,6]},
+ {from:[-56,41],to:[-56,-25],normal:[-1,0],bays:10,use:'streetEnd',pattern:['N','W','N','W','N','W','N','W','N','W'],red:[6,6,6,6,7,7,6,6,6,6]},
 ];
+// The long exterior elevation has an explicit per-group/per-axis schedule.
+// The eighteen approved podium bays stay independent of these fifteen upper groups.
+edges[0].pattern=elevationSpec.modules.map(m=>m.kind);
+edges[0].columnCounts=elevationSpec.modules.map(m=>m.columns);
+edges[0].panelBreaks=elevationSpec.modules.map(m=>m.breaks);
+edges[0].colourTrace=elevationSpec.modules.map(m=>({from:m.from,to:m.to,redRows:m.redRows,whiteRows:m.whiteRows}));
+edges[0].residentialBreaks=[0,...elevationSpec.modules.map(m=>m.to)];
+// The return and the two unperforated ends carry the lower terracotta band.
+edges[1].colourTrace=[{to:1,redRows:3}];
+edges[2].colourTrace=[{to:1,redRows:3}];
+edges[6].colourTrace=[{to:1,redRows:3}];
+// Other elevations retain their separate visible trace, never a copy of the street.
+for(const edge of edges){
+ if(!edge.colourTrace)edge.colourTrace=edge.red.map((floor,i)=>({to:(i+1)/edge.bays,redRows:floor-2}));
+ edge.colourTrace=edge.colourTrace.map((zone,i,list)=>({
+    ...zone,from:i?list[i-1].to:0,
+    // Values apply to the white projecting surrounds, not to the neighbouring sand piers.
+    whiteRows:zone.whiteRows??(edge.use==='court'?RESIDENTIAL_ROWS-zone.redRows:1),
+ }));
+}
+export const facadeSchedule = edges.map(e=>({from:e.from,to:e.to,type:e.use,modules:e.pattern,columnCounts:e.columnCounts,panelBreaks:e.panelBreaks,residentialRows:RESIDENTIAL_ROWS,residentialBreaks:e.residentialBreaks,colourTrace:e.colourTrace}));
+
+// The roof deck follows the facade projections themselves, not three rectangle slabs.
+function roofRuns(edge){
+ const l=Math.hypot(edge.to[0]-edge.from[0],edge.to[1]-edge.from[1]);
+ return edge.pattern.map((kind,i)=>({
+  start:(edge.residentialBreaks?.[i]??i/edge.bays)*l,
+  end:(edge.residentialBreaks?.[i+1]??(i+1)/edge.bays)*l,
+  face:facadeProjection(kind,edge.use),
+ }));
+}
+export const roofOutline=[];
+const pushRoof=p=>{const prev=roofOutline.at(-1);if(!prev||Math.hypot(prev[0]-p[0],prev[1]-p[1])>.0001)roofOutline.push(p);};
+for(let i=0;i<edges.length;i++){
+ const edge=edges[i],prev=edges[(i+edges.length-1)%edges.length],next=edges[(i+1)%edges.length];
+ const runs=roofRuns(edge),pr=roofRuns(prev).at(-1),nr=roofRuns(next)[0];
+ const length=Math.hypot(edge.to[0]-edge.from[0],edge.to[1]-edge.from[1]);
+ const ux=(edge.to[0]-edge.from[0])/length,uz=(edge.to[1]-edge.from[1])/length;
+ const p=(u,face)=>[edge.from[0]+ux*u+edge.normal[0]*face,edge.from[1]+uz*u+edge.normal[1]*face];
+ pushRoof([edge.from[0]+prev.normal[0]*pr.face+edge.normal[0]*runs[0].face,edge.from[1]+prev.normal[1]*pr.face+edge.normal[1]*runs[0].face]);
+ for(let j=1;j<runs.length;j++){pushRoof(p(runs[j].start,runs[j-1].face));pushRoof(p(runs[j].start,runs[j].face));}
+ const last=runs.at(-1);
+ pushRoof([edge.to[0]+edge.normal[0]*last.face+next.normal[0]*nr.face,edge.to[1]+edge.normal[1]*last.face+next.normal[1]*nr.face]);
+}
+if(Math.hypot(roofOutline[0][0]-roofOutline.at(-1)[0],roofOutline[0][1]-roofOutline.at(-1)[1])<.0001)roofOutline.pop();
 
 export const courtEntrances = edges.filter(edge=>edge.entries).flatMap(edge=>
     edge.entries.map(bay=>{
@@ -33,18 +92,13 @@ export const courtEntrances = edges.filter(edge=>edge.entries).flatMap(edge=>
 
 export function buildFacade(box, m, lobbyThreshold = 1.016) {
     const {brick, sand, pale, granite, graphite, frame, glass, shopGlass, windowMats, courtGlass, interior, drapery} = m;
-    const roofThickness = .21;
-    // Roofs and recessed opaque cores keep the skyline and true reveals continuous.
-    for (const [x, z, width, depth] of [[0, -17, 112, 16], [-48, 16, 16, 50]]) {
-        box(interior, x, roofLevel / 2, z, width - .90, roofLevel, depth - .90);
-        box(graphite, x, roofLevel + roofThickness / 2, z, width, roofThickness, depth);
-        for (let step = -width / 2 + 8; step < width / 2 - 4; step += 21) {
-            box(pale, x + step, roofLevel + .75, z, 4.4, 1.08, 4.35);
-            box(graphite, x + step, roofLevel + 1.33, z, 4.67, .13, 4.63);
-        }
+    // Opaque building cores stay unchanged; the roof is an independent explicit schedule.
+    for(const [x,z,width,depth] of wingVolumes){
+        box(interior,x,roofLevel/2,z,width-.90,roofLevel,depth-.90);
     }
+    buildRoof(box,{sand,graphite,roofing:m.roofing,frame,roofPolygon:m.roofPolygon},roofLevel,roofOutline);
     // Shared core where the two wings meet.
-    box(interior, -48, roofLevel / 2, -9, 15.1, roofLevel, .98);
+    for(const [x,w] of [[-47,17.1],[47.25,16.6]])box(interior,x,roofLevel/2,-7.7,w,roofLevel,.98);
 
     for (const edge of edges) {
         const length = Math.hypot(edge.to[0] - edge.from[0], edge.to[1] - edge.from[1]);
@@ -52,16 +106,38 @@ export function buildFacade(box, m, lobbyThreshold = 1.016) {
         const uz = (edge.to[1] - edge.from[1]) / length;
         const [nx, nz] = edge.normal;
         const turn = -Math.atan2(uz, ux);
+        let currentTower=false;
+        function zoneHeight(zone){return podiumHeight+zone.redRows*residentialHeight;}
+        function shadeAt(zone,y){
+            if(y<zoneHeight(zone)-.001)return brick;
+            // Per-zone row counts: high street red blocks have FOUR white rows above SIX red rows;
+            // low red groups have FIVE/SIX sand rows and ONE white crown row.
+            const paleBottom=roofLevel-zone.whiteRows*residentialHeight;
+            return currentTower&&y>=paleBottom-.001?pale:sand;
+        }
         function part(mat, u, y, offset, width, height, depth) {
             box(mat, edge.from[0] + ux * u + nx * offset, y,
                 edge.from[1] + uz * u + nz * offset, width, height, depth, turn);
         }
         function facing(mat, left, right, bottom, top, face) {
             if (right - left <= .005 || top - bottom <= .005) return;
-            if (left === 0 && edge.from[0] !== -40) left -= Math.max(0, face);
+            if (left === 0 && edge.from[0] !== -38) left -= Math.max(0, face);
             const rear = -.51;
-            part(mat, (left + right) / 2, (bottom + top) / 2, (face + rear) / 2,
-                right - left, top - bottom, face - rear);
+            const masonry=[brick,sand,pale].includes(mat);
+            if(masonry && bottom>=podiumHeight-.001 && top<=roofLevel+.001){
+                // Split masonry rectangles at the traced vertical breaks and at the
+                // actual storey boundary. Glazing, reveals and lower shops stay intact.
+                for(const zone of edge.colourTrace){
+                    const a=Math.max(left,zone.from*length),b=Math.min(right,zone.to*length);
+                    if(b-a<.004)continue;
+                    const cuts=[bottom,zoneHeight(zone),roofLevel-zone.whiteRows*residentialHeight,top]
+                        .filter(y=>y>=bottom-.001&&y<=top+.001).sort((a,b)=>a-b);
+                    for(let i=1;i<cuts.length;i++){
+                        const y0=cuts[i-1],y1=cuts[i];if(y1-y0<.004)continue;
+                        part(shadeAt(zone,(y0+y1)/2),(a+b)/2,(y0+y1)/2,(face+rear)/2,b-a,y1-y0,face-rear);
+                    }
+                }
+            }else part(mat,(left+right)/2,(bottom+top)/2,(face+rear)/2,right-left,top-bottom,face-rear);
         }
         function facingAround(mat, left, right, sill, head, bottom, top, openings, face) {
             // Four real brick surfaces around each opening; no overlay onto a solid wall.
@@ -139,24 +215,41 @@ export function buildFacade(box, m, lobbyThreshold = 1.016) {
             }
         }
 
-        const bayWidth = length / edge.bays;
+        // A stepped colour boundary has a real dark vertical return at its junction,
+        // bridging the two facade depths instead of leaving disconnected horizontal ledges.
+        for(let i=1;i<edge.colourTrace.length;i++){
+            const previous=edge.colourTrace[i-1],next=edge.colourTrace[i];
+            const y0=zoneHeight(previous),y1=zoneHeight(next);
+            if(Math.abs(y1-y0)<.01)continue;
+            const leftFace=facadeProjection(edge.pattern[i-1],edge.use);
+            const rightFace=facadeProjection(edge.pattern[i],edge.use);
+            part(graphite,next.from*length,(y0+y1)/2,(leftFace+rightFace)/2+.10,
+                .12,Math.abs(y1-y0),Math.abs(rightFace-leftFace)+.56);
+        }
+        const baseBayWidth = length / edge.bays;
         for (let bay = 0; bay < edge.bays; bay++) {
-            const start = bay * bayWidth;
-            const end = start + bayWidth;
-            const u = (start + end) / 2;
+            let bayWidth=baseBayWidth;
+            let start=bay*baseBayWidth;
+            let end=start+baseBayWidth;
+            let u=(start+end)/2;
             const court = edge.use === 'court';
-            const endWall = edge.use === 'blindEnd' && bay < edge.bays - 1;
+            const endWall = edge.use === 'blindEnd';
             const lobby = edge.use === 'street' && entranceBays.includes(bay);
-            const loggia = court && (bay % 3 === 1);
-            const tower = !loggia && (bay % 4 < 2 || bay === edge.bays - 1);
-            const face = tower ? (bay % 4 === 0 ? 1.33 : 1.10) : loggia ? .06 : .125;
-            const width = (tower ? .336 : .302) * bayWidth;
-            const pair = [
+            const kind = edge.pattern[bay];
+            const loggia = kind === 'L';
+            const tower = kind === 'W';
+            currentTower=tower;
+            const face = facadeProjection(kind,edge.use);
+            // Preserve the previously approved lower-storey openings.
+            const originalTower = bay%4<2 || bay===edge.bays-1;
+            const width = (originalTower ? .336 : .302) * bayWidth;
+            let pair = [
                 {u: u - bayWidth * .235, width},
                 {u: u + bayWidth * .235, width},
             ];
 
-            for (let floor = 1; floor <= 12; floor++) {
+            for (let floor = 1; floor <= TOP_STOREY; floor++) {
+                if(floor>=3 && bay>=edge.pattern.length)break;
                 const bottom = floor === 1 ? 0 : floor === 2 ? groundHeight : podiumHeight + (floor - 3) * residentialHeight;
                 const top = floor === 1 ? groundHeight : floor === 2 ? podiumHeight : bottom + residentialHeight;
 
@@ -215,7 +308,18 @@ export function buildFacade(box, m, lobbyThreshold = 1.016) {
                     continue;
                 }
 
-                const masonry = floor <= 6 ? brick : tower && floor >= 11 ? pale : sand;
+                if(floor===3 && edge.residentialBreaks){
+                    start=edge.residentialBreaks[bay]*length;
+                    end=edge.residentialBreaks[bay+1]*length;
+                    bayWidth=end-start;u=(start+end)/2;
+                }
+                const cols=edge.columnCounts?.[bay]??2;
+                const residentialWidth=edge.columnCounts ? bayWidth*(tower?.78:.44)/cols : bayWidth*(tower?.386:.185);
+                pair=edge.columnCounts ? Array.from({length:cols},(_,i)=>({u:start+(i+.5)*bayWidth/cols,width:residentialWidth})) : [{u:u-bayWidth*.235,width:residentialWidth},{u:u+bayWidth*.235,width:residentialWidth}];
+                const row=floor-2;
+                const panelBreaks=edge.panelBreaks?.[bay]??[];
+                // Each rectangle is coloured by the explicit row schedule in facing().
+                const masonry = sand;
                 if (endWall) {
                     facing(masonry, start, end, bottom, top, face);
                 } else if (loggia) {
@@ -233,18 +337,52 @@ export function buildFacade(box, m, lobbyThreshold = 1.016) {
                         bay+floor+index*2,index===0 ? 3 : 1));
                     railing(u, u - opening.width / 2 + .028, u + opening.width / 2 - .028, deck, 1.273);
                 } else {
-                    const sill = bottom + (floor >= 11 ? .83 : .38);
-                    const head = top - (floor >= 11 ? .40 : .28);
+                    const sill = bottom + (tower ? .20 : .39);
+                    const head = top - (tower ? .18 : .28);
                     facingAround(masonry, start, end, sill, head, bottom, top, pair, face);
                     for (const [i, p] of pair.entries()) {
                         housingWindow(p.u, p.width, sill, head, face, floor * 5 + bay + i, tower ? 3 : 2);
+                        if(tower){
+                            if(!panelBreaks.includes(row-1))facing(graphite,p.u-p.width/2,p.u+p.width/2,bottom,sill,face-.18);
+                            if(!panelBreaks.includes(row))facing(graphite,p.u-p.width/2,p.u+p.width/2,head,top,face-.18);
+                            for(const side of [-1,1])part(graphite,p.u+side*(p.width/2+.033),(bottom+top)/2,face-.16,.075,top-bottom,.09);
+                        }
                     }
                 }
 
-                if (floor === 12) {
+                if(kind==='N' && edge.use!=='street' && floor<TOP_STOREY){
+                    // Dark ventilated condenser baskets, confined to the solid central pier.
+                    part(graphite,u,bottom+.57,face+.25,.60,.48,.46);
+                    for(let row=0;row<5;row++)part(frame,u,bottom+.39+row*.085,face+.49,.55,.025,.025);
+                }
+                for(const zone of edge.colourTrace){
+                    if(floor!==zone.redRows+2)continue;
+                    const a=Math.max(start,zone.from*length),b=Math.min(end,zone.to*length);
+                    if(b-a>.004)part(graphite,(a+b)/2,top+.035,face+.10,b-a,.14,.56);
+                }
+                // The cap ledge stays under the final full window row even where
+                // its white side surrounds continue further down the elevation.
+                if(tower && floor===TOP_STOREY-1)part(graphite,u,top+.035,face+.10,bayWidth+.13,.14,.56);
+                if (floor === TOP_STOREY) {
                     const parapet = tower ? 1.39 : .93;
-                    facing(masonry, start, end, top, top + parapet, face);
+                    const crown=tower?pale:sand;
+                    if(endWall)facing(crown,start,end,top,top+parapet,face);
+                    else {
+                        const slots=pair.map(p=>({u:p.u,width:p.width*.67}));
+                        facingAround(crown,start,end,top+.42,top+.75,top,top+parapet,slots,face);
+                        for(const p of slots) housingWindow(p.u,p.width,top+.42,top+.75,face,bay,1);
+                    }
+                    part(graphite,u,top-.02,face-.25,bayWidth+.04,.18,2.1);
                     part(graphite, u, top + parapet + .039, face - .116, bayWidth + .006, .081, .344);
+                    if(tower){
+                        // Return the parapet and coping into the roof at both sides of
+                        // each projecting crown, instead of leaving a floating front strip.
+                        for(const sideU of [start+.12,end-.12]){
+                            const rear=-.35,depth=face-rear;
+                            part(crown,sideU,top+parapet/2,(face+rear)/2,.24,parapet,depth);
+                            part(graphite,sideU,top+parapet+.039,(face+rear)/2,.34,.081,depth+.12);
+                        }
+                    }
                 }
             }
         }

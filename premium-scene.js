@@ -6,10 +6,10 @@ import {SSAOPass} from 'three/addons/postprocessing/SSAOPass.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {buildFacade, streetEntrances, courtEntrances} from './premium-facade.js?v=promenade';
-import {loadSky, loadReflectionAtlas, configureWindowReflections} from './premium-lighting.js?v=promenade';
-import {frameStreet, frameEye, frameOverview} from './premium-views.js?v=promenade';
-import {buildPromenade, promenadeGrade, terraceGrade} from './premium-promenade.js?v=promenade';
+import {buildFacade, streetEntrances, courtEntrances, footprint, courtBoundary, facadeSchedule, roofSchedule, roofOutline, geometryDimensions, elevationSpec} from './premium-facade.js?v=tz-20261203';
+import {loadSky, loadReflectionAtlas, configureWindowReflections} from './premium-lighting.js?v=tz-20261203';
+import {frameStreet, frameEye, frameOverview, frameElevation} from './premium-views.js?v=tz-20261203';
+import {buildPromenade, promenadeGrade, terraceGrade} from './premium-promenade.js?v=tz-20261203';
 const scene=new T.Scene();scene.background=new T.Color('#d5e0e8');scene.fog=new T.Fog('#c2d0dc',265,850);
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;document.querySelector('#scene').appendChild(renderer.domElement);
 const camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.1,1400);const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.maxPolarAngle=Math.PI/2;controls.minDistance=2.5;controls.maxDistance=900;controls.target.set(0,12,-1);
@@ -88,9 +88,12 @@ for(let row=0;row<32;row++){
 const masonryHeight=new T.CanvasTexture(masonryRelief);
 masonryHeight.wrapS=masonryHeight.wrapT=T.RepeatWrapping;
 masonryHeight.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),8);
-const brick=masonry('FiredUmberBrick','#75645d',['#68493e','#785244','#895f4f','#5f463e','#986950','#6c4b40','#765446','#705147']);
+const brick=masonry('FiredUmberBrick','#75645d',['#89523c','#a26647','#b47752','#8c513a','#be8058','#9b6044','#a86b49','#985c42']);
+const roofingSeed=seed;
+const roofing=material('RoofMembrane','#ffffff',.94);roofing.map=texture('asphalt','#54515f');
+seed=roofingSeed;
 const sand=masonry('SandBrick','#a88b68',['#b69564','#c5a374','#bea071','#cba773','#bf9d66','#cfad7c','#bb9b70']);
-const pale=masonry('PaleCrownBrick','#a99b8a',['#c8bba7','#d2c5b3','#c3b29d','#d6c8b5','#d0bfaa','#c4b6a5']);
+const pale=masonry('PaleCrownBrick','#a99b8a',['#e0d9c6','#e8e2d0','#d9d1be','#e9e3d3','#e3dcc8','#dcd5c3']);
 const darkBase=masonry('GraphiteBrick','#4c4e50',['#44494d','#515359','#3b4046','#4b5056','#444951','#53565a'],.83);
 const granite=material('granite','#e1e1dd');granite.map=texture('stone','#727779');
 const planterStone=material('HonedPromenadeStone','#d0c9bb',.91);
@@ -207,11 +210,12 @@ function polygon(mat,points,y,depth=.2){
 }
 function ellipse(mat,x,z,rx,rz,y=.12,depth=.1){const pts=[];for(let i=0;i<64;i++){const a=i*Math.PI/32;pts.push([x+rx*Math.cos(a),z+rz*Math.sin(a)])}return polygon(mat,pts,y,depth)}
 // Site plinth and two connected residential wings, reconstructed from reference images.
-box(white,0,-.8,0,139,1.6,135);
-box(grass,0,-.04,0,135,.12,131);
+const plot=[[-69,-72],[69,-72],[69,4],[39,4],[-37,44],[-69,44]];
+polygon(white,plot,-1.6,1.6);
+polygon(grass,plot,-.04,.12);
 box(pavement,0,promenadeGrade-.08,-33.485,120,.16,16.03);
 box(pavement,-62,.025,4.75,9,.16,92.5);
-box(pavement,1,.04,16.275,114,.12,83.45);
+polygon(pavement,courtBoundary,.04,.12);
 const terrain=material('SurroundingTerrain','#8e9582',.98);
 const ground=new T.Mesh(new T.PlaneGeometry(1200,1200),terrain);
 ground.rotation.x=-Math.PI/2;
@@ -219,8 +223,8 @@ ground.position.y=-.22;
 ground.receiveShadow=true;
 scene.add(ground);
 // A continuous solid road through the bend, with a separate parking strip across the median.
-polygon(road,[[-132.5,-56.5],[132.5,-56.5],[132.5,-41.5],[66,-41.5],[66,61.5],
-    [58,61.5],[58,-41.5],[-132.5,-41.5]],-.25,.335);
+polygon(road,[[-132.5,-56.5],[132.5,-56.5],[132.5,-41.5],[66,-41.5],[66,15],
+    [58,15],[58,-41.5],[-132.5,-41.5]],-.25,.335);
 box(road,0,-.0825,-64.2875,132,.335,14.575);
 for(let x=-61;x<61;x+=1.25){
     box(granite,x,.139,-41.625,1.229,.144,.183);
@@ -229,7 +233,7 @@ for(let x=-54;x<56;x+=10.9){
     box(graphite,x,.090,-41.87,.48,.016,.29);
     for(let n=0;n<8;n++)box(granite,x-.192+n*.055,.104,-41.87,.018,.009,.248);
 }
-buildFacade(box,{brick,sand,pale,granite:darkBase,graphite,frame,glass,shopGlass,windowMats,courtGlass,interior,drapery},terraceGrade+.012);
+buildFacade(box,{brick,sand,pale,roofing,roofPolygon:polygon,granite:darkBase,graphite,frame,glass,shopGlass,windowMats,courtGlass,interior,drapery},terraceGrade+.012);
 // The raised street promenade reaches the finished threshold of each entrance.
 for(const x of streetEntrances){
  box(graphite,x,3.79,-25.85,4.48,.18,1.62);
@@ -301,8 +305,9 @@ function car(x,z,a=0,col=0){
  rounded(graphite,0,.47,2.10,.84,.14,.035,.02);rounded(white,0,.57,2.12,.38,.09,.012,.005);
 }
 for(let i of [0,3,6,9,14,18,23,28,34,39])car(-59+i*3.05,-61.8,0,i%3);car(4,-47.2,Math.PI/2,1);car(41,-51.4,-Math.PI/2,0);
-// Enclosed landscaped courtyard with curving paths, timber decks and blue play islands.
-ellipse(grass,3,17,37,20,.115,.05);
+// Only the marked half of the court belongs to this project. The boundary follows
+// the diagonal between the ends of the unequal returns; no invented far parking/garage.
+polygon(grass,courtBoundary,.115,.05);
 const courtPathClearances=[];
 function curvePath(points,width,mat,y=.235,border=true){
     const curve=new T.CatmullRomCurve3(points.map(([x,z])=>new T.Vector3(x,y,z)));
@@ -349,52 +354,41 @@ function curvePath(points,width,mat,y=.235,border=true){
         }
     }
 }
-curvePath([[-36,0],[-20,2],[-2,9],[14,8],[34,13],[42,29]],3.8,pavement);
-curvePath([[-35,34],[-20,30],[-13,19],[-3,18],[13,27],[32,30],[42,37]],3,pavement);
-const courtEnds=[[39,16],[10,8],[-24,2],[-30,23]];
-for(const [i,{center:[x,z],normal:[nx,nz]}] of courtEntrances.entries()){
-    const start=[x+nx*.53,z+nz*.53];
-    const end=courtEnds[i];
-    curvePath([start,[x+nx*2.35,z+nz*2.35],end],1.82,pavement,.235,false);
-    box(granite,x+nx*.83,.129,z+nz*.83,nx?.69:2.05,.147,nz?.69:2.05);
+function bench(x,z,a=0){for(let i=0;i<5;i++)box(timber,x, .71,z+(i-2)*.10,2.4,.09,.085,a);for(let s of [-1,1]){box(graphite,x+s*.88,.40,z,.10,.60,.50,a)}for(let i=0;i<3;i++)box(timber,x,1.0+i*.12,z+.29,2.4,.09,.07,a)}
+
+curvePath([[-34,-3.9],[-16,-3],[8,-3],[34,-3.9]],2.6,pavement);
+curvePath([[-34,-3.9],[-33,10],[-33,28],[-34,36]],2.4,pavement);
+curvePath([[-34,30],[-20,22],[-3,14],[16,6],[34,-2]],2.5,pavement);
+for(const {center:[x,z],normal:[nx,nz]} of courtEntrances){
+ const end=nx===1?[-33,z]:nx===-1?[34,z]:[x,-3];
+ curvePath([[x+nx*.55,z+nz*.55],[x+nx*2,z+nz*2],end],1.7,pavement,.235,false);
 }
 function deck(x,z,rx,rz){ellipse(timber,x,z,rx,rz,.22,.12);for(let xx=x-rx;xx<x+rx;xx+=.22){const dd=rz*Math.sqrt(Math.max(0,1-((xx-x)/rx)**2));box(timber,xx,.37,z,.18,.06,dd*2)}}
-for(const [x,z,rx,rz] of [[-20,14,9,7],[25,21,7,5],[1,33,8,4.5]]){deck(x,z,rx+1.3,rz+1.1);ellipse(blue,x,z,rx,rz,.41,.08)}
-// Playground: timber climbing frame, rope ladder, swings and sand tray.
-for(let x of [-23,-18])for(let z of [12,16]){box(timber,x,1.9,z,.16,3.0,.16);box(graphite,x,3.46,z,.22,.08,.22)}box(timber,-20.5,3.0,14,5.3,.16,4.3);for(let i=0;i<6;i++)rod(graphite,[-23,1.0+i*.36,12],[-23,1.0+i*.36,16],.035);
-for(let z of [12,16])rod(graphite,[-23,3.4,z],[-18,3.4,z],.045);for(let x of [-21.7,-20,-18.3])for(let z of [12,16])rod(graphite,[x,3.4,z],[x,4.1,14],.035);
-// Slide chute, oriented into the play island.
-polygon(granite,[[-17.9,13],[-16.7,13],[-13.0,13],[-13,14.2],[-16.7,14.2],[-17.9,14.2]],.54,.09);
-const slide=new T.Mesh(new T.BoxGeometry(5.1,.09,1.0),granite);slide.position.set(-15.8,1.72,14.6);slide.rotation.z=-.55;scene.add(slide);
-for(let x of [-25,-21]){rod(timber,[x,.55,19],[x+1,3.45,18],.09);rod(timber,[x+2,.55,19],[x+1,3.45,18],.09)}rod(timber,[-24,3.45,18],[-20,3.45,18],.10);for(let x of [-23,-21.3]){for(let s of [-.38,.38])rod(graphite,[x+s,3.4,18],[x+s,1.0,18],.016);box(timber,x,1,18,.88,.09,.40)}
-for(let [x,z] of [[25,21],[1,33]]){for(let i=0;i<4;i++){let a=i*Math.PI/2;box(timber,x+Math.cos(a)*2,.8,z+Math.sin(a)*2,.38,1.1,.38)}rod(graphite,[x-2,1.5,z],[x+2,1.5,z],.045);box(timber,x,.60,z,2.7,.12,.5)}
-function bench(x,z,a=0){for(let i=0;i<5;i++)box(timber,x, .71,z+(i-2)*.10,2.4,.09,.085,a);for(let s of [-1,1]){box(graphite,x+s*.88,.40,z,.10,.60,.50,a)}for(let i=0;i<3;i++)box(timber,x,1.0+i*.12,z+.29,2.4,.09,.07,a)}
-for(let [x,z] of [[-31,3],[-27,29],[-4,23],[13,16],[35,30],[27,3]]){deck(x,z,2.1,1.0);bench(x,z);cyl(graphite,x+2.5,.55,z,.16,1);cyl(light,x+2.5,1.07,z,.17,.1)}
-// Curved timber screens, planting beds, flower grasses.
-for(const [x,z,r,start,end] of [[-20,14,11,.2,1.7],[25,21,8.4,-1.4,.6],[1,33,9.2,1.0,2.8]]){for(let a=start;a<end;a+=.045){const h=1.1+.3*Math.sin(a*2);box(timber,x+r*Math.cos(a),.5+h/2,z+r*.72*Math.sin(a),.08,h,.10,-a)}}
-for(let i=0;i<470;i++){
-    const x=-35+rnd()*75,z=-3+rnd()*44;
-    const nearPlay=[[-20,14,12],[25,21,9],[1,33,10]].some(([cx,cz,r])=>Math.hypot(x-cx,z-cz)<r);
-    const nearPath=courtPathClearances.some(path=>path.points.some(p=>(x-p.x)**2+(z-p.z)**2<path.radiusSquared));
-    if(nearPlay||nearPath)continue;
-    const h=.22+rnd()*.40;
-    grasses(x,z,.32,h,.164);
-    if(i%3===0)for(let k=0;k<3;k++){
-        rod(timber,[x,.164,z],[x+(rnd()-.5)*.3,.41+h,z+(rnd()-.5)*.3],.012);
-        ball(flower,x,.45+h,z,.06,.13,.06);
-    }
+// One primary island and a smaller lounge stay clear of the diagonal boundary.
+deck(-21,11,9.3,6.6);ellipse(blue,-21,11,8.2,5.5,.41,.08);
+deck(6,5,5.8,3.8);ellipse(blue,6,5,4.7,2.8,.41,.08);
+for(const x of [-24,-20])for(const z of [9,13])box(timber,x,1.9,z,.15,3,.15);
+box(timber,-22,2.9,11,4.4,.15,4.3);
+for(let i=0;i<6;i++)rod(graphite,[-24,.7+i*.36,9],[-24,.7+i*.36,13],.035);
+const slide=new T.Mesh(new T.BoxGeometry(4.5,.09,1),granite);slide.position.set(-18,1.6,11);slide.rotation.z=-.55;scene.add(slide);
+for(const x of [-26,-22]){rod(timber,[x,.55,16],[x+1,3.4,15],.09);rod(timber,[x+2,.55,16],[x+1,3.4,15],.09);}
+rod(timber,[-25,3.4,15],[-21,3.4,15],.10);
+for(const x of [-24,-22.3]){for(const dx of [-.38,.38])rod(graphite,[x+dx,3.35,15],[x+dx,1,15],.016);box(timber,x,1,15,.88,.09,.4);}
+for(const [x,z] of [[-29,23],[-12,18],[8,10],[22,2]]){deck(x,z,2.1,1);bench(x,z);cyl(graphite,x+2.5,.55,z,.12,1);cyl(light,x+2.5,1.07,z,.13,.1);}
+for(const [x,z,r,start,end] of [[-21,11,10,.2,1.7],[6,5,6.7,-1.4,.6]])for(let a=start;a<end;a+=.045){const h=1.1+.3*Math.sin(a*2);box(timber,x+r*Math.cos(a),.5+h/2,z+r*.67*Math.sin(a),.08,h,.10,-a);}
+function insideCourt(x,z,margin=0){return x>-36.4+margin&&x<36.9-margin&&z>-6.1+margin&&z<19.5863574-.544338336*x-margin;}
+for(let i=0;i<360;i++){
+ const x=-36+rnd()*72,z=-5+rnd()*42;
+ if(!insideCourt(x,z,2))continue;
+ if([[-21,11,11],[6,5,7]].some(([u,v,r])=>Math.hypot(x-u,z-v)<r))continue;
+ if(courtPathClearances.some(path=>path.points.some(p=>(x-p.x)**2+(z-p.z)**2<path.radiusSquared)))continue;
+ grasses(x,z,.32,.3+rnd()*.35,.164);
 }
-for(const [x,z] of [[-33,-3],[-18,-3],[-4,-3],[12,-3],[31,-2],[-35,12],[-35,28],[-25,39],[-9,39],[17,39],[39,36],[42,22],[39,3],[10,20]])tree(x,z,5.5+rnd()*1.8,.95+rnd()*.3);
-// Courtyard parking strip and fence to the landscaped island.
-box(road,3,.16,47,106,.12,9);for(let x=-37;x<53;x+=3.1)box(white,x,.23,47,.045,.015,5);for(let i of [1,6,11,17,24])car(-36+i*3.1,47,0,i%3);
-for(let x=-37;x<49;x+=.38)box(timber,x,1.0,42,.065,1.5,.08);for(let x=-37;x<48;x+=3)box(graphite,x,1.0,42,.08,1.7,.09);
-// Garage portal and a low entry feature on the court edge.
-box(granite,43,1.7,40,6.5,3.2,3);box(graphite,43,1.6,41.56,5.3,2.6,.07);for(let y=.45;y<2.9;y+=.34)box(granite,43,y,41.62,5.1,.025,.05);
-
-for(let x=-34;x<43;x+=1.7)if(x%5>1)grasses(x,39.8,.5,.75);
-// Linear boardwalk connects lounge areas, with individual timber boards.
-for(let x=-11;x<20;x+=.18)box(timber,x,.26,21,.165,.075,2.2);
-for(const [x,z] of [[-4,21],[13,21]]){bench(x,z);cyl(graphite,x+2,.5,z,.12,.8);}
+for(const [x,z] of [[-33,-3],[-17,-3],[-2,-3],[15,-3],[30,-3],[-34,9],[-34,24],[-29,30],[-13,23],[4,15],[24,3]])tree(x,z,5.3+rnd()*1.4,.90+rnd()*.2);
+// Light, low diagonal enclosure, no landscaping beyond the selected plot.
+const ca=[-36.2,39],cb=[36.7,-.7];const clen=Math.hypot(cb[0]-ca[0],cb[1]-ca[1]);
+for(let u=0;u<=clen;u+=.42){const t=u/clen;box(timber,ca[0]+(cb[0]-ca[0])*t,.8,ca[1]+(cb[1]-ca[1])*t,.065,1.25,.075);}
+for(let u=0;u<=clen;u+=3){const t=u/clen;cyl(graphite,ca[0]+(cb[0]-ca[0])*t,.83,ca[1]+(cb[1]-ca[1])*t,.047,1.5);}
 // Instanced windows, paving and vegetation share geometry. Glass leaves the shadow map clear.
 for(const {geo,mat,items} of pools.values()){
     const mesh=new T.InstancedMesh(geo,mat,items.length);
@@ -404,6 +398,19 @@ for(const {geo,mat,items} of pools.values()){
     mesh.computeBoundingSphere();
     scene.add(mesh);
 }
+// Correct handedness from the user's marked overview: long return on the right.
+// Reflect the completed site once so facades, roof fittings, court and plot remain
+// registered to each other. Lights and cameras stay outside this group.
+const siteRoot=new T.Group();siteRoot.name='Premium-long-right-short-left';
+for(const child of [...scene.children])if(child.isMesh||child.isGroup)siteRoot.add(child);
+siteRoot.scale.x=-1;
+scene.add(siteRoot);
+siteRoot.updateMatrixWorld(true);
+const mirroredPoints=points=>points.map(([x,z])=>[-x,z]).reverse();
+const worldRoof={
+ large:roofSchedule.large.map(f=>({...f,x:-f.x,returnSide:-f.returnSide})),
+ low:roofSchedule.low.map(([x,...rest])=>[-x,...rest]),
+};
 renderer.shadowMap.autoUpdate=false;
 renderer.shadowMap.needsUpdate=true;
 const [skyAsset,reflectionAsset]=await lightAssets;
@@ -434,6 +441,7 @@ function selectView(view){
     controls.update();
     camera.clearViewOffset();
     if(view==='overview')frameOverview(camera,target);
+    else if(view==='elevation')frameElevation(camera,target);
     else if(view==='street')frameStreet(camera,target,innerWidth,innerHeight);
     else frameEye(camera,target,view,streetEntrances[3],innerWidth,innerHeight);
     controls.target.copy(target);
@@ -539,6 +547,14 @@ selectView('street');
 navigation.hidden=false;
 document.querySelector('.loading').hidden=true;
 window.premiumReady=true;
+const audit=document.createElement('script');audit.id='premium-reference-audit';audit.type='application/json';
+audit.textContent=JSON.stringify({
+ orientation:{longWing:'right',shortWing:'left',siteMirrorX:true},
+ footprint:mirroredPoints(footprint),courtBoundary:mirroredPoints(courtBoundary),
+ roofOutline:mirroredPoints(roofOutline),geometryDimensions,
+ facades:facadeSchedule.map(e=>({...e,from:[-e.from[0],e.from[1]],to:[-e.to[0],e.to[1]]})),
+ roof:worldRoof,elevationSpec,commercialDesignPreserved:true,
+});document.body.appendChild(audit);
 let last=0;
 function animate(time){
     requestAnimationFrame(animate);
